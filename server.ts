@@ -20,7 +20,6 @@ const rowStampSchema = z.object({
   /** "user" / "assistant" for conversation rows, null for work and system rows. */
   role: z.string().nullable(),
   createdAt: z.number(),
-  completedAt: z.number().nullable(),
 });
 export type RowStamp = z.infer<typeof rowStampSchema>;
 
@@ -49,20 +48,12 @@ export const rpcContract = defineRpcContract({
 
 function collectRows(rows: readonly TimelineRow[], into: RowStamp[]): void {
   for (const row of rows) {
-    const createdAt =
-      typeof row.createdAt === "number" ? row.createdAt : row.startedAt;
-    if (typeof createdAt === "number") {
-      into.push({
-        id: row.id,
-        kind: row.kind,
-        role: "role" in row && typeof row.role === "string" ? row.role : null,
-        createdAt,
-        completedAt:
-          "completedAt" in row && typeof row.completedAt === "number"
-            ? row.completedAt
-            : null,
-      });
-    }
+    into.push({
+      id: row.id,
+      kind: row.kind,
+      role: "role" in row && typeof row.role === "string" ? row.role : null,
+      createdAt: row.createdAt,
+    });
     // Turns carry `children`; delegations carry `childRows`. Both render as
     // their own `data-timeline-row-id` wrappers when expanded.
     if ("children" in row && Array.isArray(row.children)) {
