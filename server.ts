@@ -23,25 +23,28 @@ const rowStampSchema = z.object({
 });
 export type RowStamp = z.infer<typeof rowStampSchema>;
 
-/**
- * One extra page is ~1 segment of older history. The frontend asks for more
- * only when it actually sees rows it cannot place, so the common case is a
- * single page.
- */
-const MAX_OLDER_PAGES = 10;
+/** Older pages one call may read. The frontend keeps the cursor and continues from it. */
+const MAX_PAGES_PER_CALL = 5;
+
+const cursorSchema = z.object({ anchorSeq: z.number(), anchorId: z.string() }).strict();
+/** Where the next older page starts, as `threads.timeline` returned it. */
+export type OlderCursor = z.infer<typeof cursorSchema>;
 
 export const rpcContract = defineRpcContract({
   timestamps: {
     input: z
       .object({
         threadId: z.string().min(1),
-        olderPages: z.number().int().min(0).max(MAX_OLDER_PAGES).optional(),
+        /** Read the pages before this point; omitted reads the newest page. */
+        before: cursorSchema.optional(),
+        pages: z.number().int().min(1).max(MAX_PAGES_PER_CALL).optional(),
       })
       .strict(),
     output: z.object({
       threadId: z.string(),
       rows: z.array(rowStampSchema),
-      hasOlderRows: z.boolean(),
+      /** Null when nothing older is left. */
+      olderCursor: cursorSchema.nullable(),
     }),
   },
 });
@@ -89,13 +92,13 @@ export default async function plugin(bb: BbPluginApi) {
 
   async function readTimestamps(
     threadId: string,
-    olderPages: number,
-  ): Promise<{ rows: RowStamp[]; hasOlderRows: boolean }> {
+    before: OlderCursor | null,
+    pages: number,
+  ): Promise<{ rows: RowStamp[]; olderCursor: OlderCursor | null }> {
     const collected: RowStamp[] = [];
-    let cursor: { anchorSeq: number; anchorId: string } | null = null;
-    let hasOlderRows = false;
+    let cursor = before;
 
-    for (let page = 0; page <= olderPages; page += 1) {
+    for (let page = 0; page < pages; page += 1) {
       const timeline = await bb.sdk.threads.timeline({
         threadId,
         includeNestedRows: "true",
@@ -107,9 +110,8 @@ export default async function plugin(bb: BbPluginApi) {
             }),
       });
       collectRows(timeline.rows, collected);
-      hasOlderRows = timeline.timelinePage.hasOlderRows;
       cursor = timeline.timelinePage.olderCursor;
-      if (!hasOlderRows || cursor === null) break;
+      if (cursor === null) break;
     }
 
     // Older pages can repeat a boundary row; keep the first stamp per id.
@@ -117,17 +119,14 @@ export default async function plugin(bb: BbPluginApi) {
     for (const row of collected) {
       if (!byId.has(row.id)) byId.set(row.id, row);
     }
-    return { rows: [...byId.values()], hasOlderRows };
+    return { rows: [...byId.values()], olderCursor: cursor };
   }
 
   bb.rpc.register(rpcContract, {
-    timestamps: async ({ threadId, olderPages }) => {
-      const { rows, hasOlderRows } = await readTimestamps(
-        threadId,
-        olderPages ?? 0,
-      );
-      return { threadId, rows, hasOlderRows };
-    },
+    timestamps: async ({ threadId, before, pages }) => ({
+      threadId,
+      ...(await readTimestamps(threadId, before ?? null, pages ?? 1)),
+    }),
   });
 
   bb.onDispose(() => {

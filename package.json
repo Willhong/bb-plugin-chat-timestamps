@@ -16,6 +16,10 @@
     "app": "./app.tsx",
     "skills": []
   },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test timestamps.test.ts"
+  },
   "dependencies": {
     "zod": "^4.3.6"
   },

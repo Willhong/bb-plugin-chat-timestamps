@@ -43,8 +43,9 @@ Both settings take effect live — no plugin reload needed.
 - **Streaming turns** — DOM changes are coalesced (150 ms) before the plugin
   touches anything, so a running turn does not thrash.
 - **Long threads** — `threads.timeline` returns one page. When rows scroll into
-  view that the loaded pages do not explain, the plugin pages further back (up
-  to 10 extra pages) and then stops asking.
+  view that the loaded pages do not explain, the plugin continues from the last
+  page it read (up to 10 extra pages) and then stops asking. Rows a running turn
+  adds at the end reread only the newest page, at most every 2 seconds.
 - **Other threads on screen** — a side chat's rows belong to a different thread,
   so they have no stamp and are not retried after the first backfill attempt.
 - **Cleanup** — disable, reload, or window teardown removes every container the
@@ -54,7 +55,8 @@ Both settings take effect live — no plugin reload needed.
 
 ```
 npm install
-npx tsc --noEmit        # typecheck
+npm run typecheck
+npm test                # paging rules, on Node 24 or later
 bb plugin build         # dist/server.js, dist/app.js, dist/app.css
 bb plugin dev           # rebuild + reload on save
 ```
